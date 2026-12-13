@@ -1,4 +1,4 @@
-"""Prepare both signed APKs and their update manifests for one GitHub Release."""
+"""Prepare the signed APKs, update manifests, and notes for one GitHub Release."""
 
 import argparse
 import hashlib
@@ -19,9 +19,17 @@ APPS = (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
+    parser.add_argument("--notes-file", type=Path, help="Optional Markdown with version-specific changes.")
     args = parser.parse_args()
     if not SEGMENT.fullmatch(args.tag):
         parser.error("Use a tag of up to 80 letters, digits, dots, underscores or hyphens.")
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    description = re.search(r"^## 项目说明\n(.*?)(?=^## |\Z)", readme, re.MULTILINE | re.DOTALL)
+    if not description or not description.group(1).strip():
+        parser.error("README.md must include a 项目说明 section.")
+    changes = args.notes_file.read_text(encoding="utf-8").strip() if args.notes_file else ""
+    notes = "\n\n".join(filter(None, (changes, description.group().strip()))) + "\n"
 
     destination = ROOT / "dist" / "github" / args.tag
     destination.mkdir(parents=True, exist_ok=True)
@@ -56,6 +64,7 @@ def main():
         (destination / f"{channel}-update.json").write_text(
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
         )
+    (destination / "release-notes.md").write_text(notes, encoding="utf-8")
     print(destination)
 
 

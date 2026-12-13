@@ -62,12 +62,13 @@
 ```powershell
 .gradlew.bat :app:assembleDebug :app:testDebugUnitTest :agent:assembleDebug
 python tools/prepare_github_release.py v0.1.17
-gh release create v0.1.17 --draft --verify-tag --title "v0.1.17"
-gh release upload v0.1.17 (Get-ChildItem dist/github/v0.1.17 -File).FullName
+gh release create v0.1.17 --draft --verify-tag --title "v0.1.17" --notes-file dist/github/v0.1.17/release-notes.md
+$assets = Get-ChildItem dist/github/v0.1.17 -File | Where-Object Extension -in ".apk", ".json"
+gh release upload v0.1.17 $assets.FullName
 gh release edit v0.1.17 --draft=false --latest
 ```
 
-将命令中的标签换成此次发布的 Git 标签，先推送源码和标签，再上传 Release 附件。准备附件需要 Python 3.11 或以上。维护分支可通过 `-PdualremoteUpdateRepository=OWNER/REPO` 指定自己的公开 GitHub Releases。
+将命令中的标签换成此次发布的 Git 标签，先推送源码和标签，再上传 Release 附件。发布脚本会把 README 的「项目说明」放进每个版本的发布说明。可以给脚本传入 `--notes-file changes.md`，把本次改动放在项目说明前。准备附件需要 Python 3.11 或以上。维护分支可通过 `-PdualremoteUpdateRepository=OWNER/REPO` 指定自己的公开 GitHub Releases。
 
 ## 自行构建
 
