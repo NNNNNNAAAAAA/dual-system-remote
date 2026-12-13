@@ -1,0 +1,13 @@
+.gradle/
+.build/
+.idea/
+**/build/
+dist/
+local.properties
+*.jks
+*.keystore
+.codex-attachments/
+.kotlin/
+.codex/
+.agents/
+.aws/
