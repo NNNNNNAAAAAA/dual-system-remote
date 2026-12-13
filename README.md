@@ -4,6 +4,17 @@
 
 [下载 APK](https://github.com/NNNNNNAAAAAA/dual-system-remote/releases/latest) · [手机与电视端使用教程](docs/guide.md)
 
+## 项目说明
+
+这是我的自用项目，代码由 OpenAI Codex 编写。我主要在下面这套设备上使用：
+
+- 手机：REDMI K90
+- 电视盒子：Dune HD Homatics Box R 4K Plus（Android TV / CoreELEC）
+- 投影仪：WEMAX 4K Cinema
+- 功放：Yamaha RX-V681
+
+使用中可能遇到 Bug。其他设备或系统版本上的问题，我手上可能没有同款设备，无法保证复现或修复。
+
 ## 安装和连接
 
 1. 从 GitHub Releases 下载 `DualSystemRemote-<版本>.apk`，在 Android 8.0 或以上的手机上安装。如果系统拦截安装，在打开 APK 的文件管理器里允许安装来自此来源的应用。
