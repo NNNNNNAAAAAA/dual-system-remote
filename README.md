@@ -8,7 +8,6 @@
 
 这是我的自用项目，代码由 OpenAI Codex 编写。我主要在下面这套设备上使用：
 
-- 手机：REDMI K90
 - 电视盒子：Dune HD Homatics Box R 4K Plus（Android TV / CoreELEC）
 - 投影仪：WEMAX 4K Cinema
 - 功放：Yamaha RX-V681
