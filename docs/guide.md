@@ -1,5 +1,7 @@
 # 双系统遥控使用教程
 
+[English user guide](guide.en.md)
+
 ## 下载和安装
 
 从 GitHub 的最新 Release 下载对应的 APK。两端都支持 Android 8.0 及以上。

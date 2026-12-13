@@ -16,20 +16,48 @@ APPS = (
 )
 
 
+def section(markdown: str, heading: str) -> str:
+    pattern = rf"^## {re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)"
+    matches = re.findall(pattern, markdown, re.MULTILINE | re.DOTALL)
+    if len(matches) != 1 or not matches[0].strip():
+        raise ValueError(f"Expected one non-empty '## {heading}' section.")
+    return matches[0].strip()
+
+
+def release_notes(changes_path: Path) -> str:
+    changes = changes_path.read_text(encoding="utf-8-sig")
+    chinese = section(changes, "更新内容")
+    english = section(changes, "What's new")
+    if not re.search(r"[\u4e00-\u9fff]", chinese) or not re.search(r"[a-zA-Z]{2,}", english):
+        raise ValueError("Provide release changes in both Chinese and English.")
+
+    properties = (ROOT / "gradle.properties").read_text(encoding="utf-8")
+    repo = re.search(r"^dualremoteUpdateRepository=([\w.-]+/[\w.-]+)$", properties, re.MULTILINE)
+    if not repo:
+        raise ValueError("Set dualremoteUpdateRepository in gradle.properties.")
+    guides = f"https://github.com/{repo[1]}/blob/main/docs"
+    description = section((ROOT / "README.md").read_text(encoding="utf-8"), "项目说明")
+    return (
+        f"## 更新内容\n\n{chinese}\n\n"
+        f"## What's new\n\n{english}\n\n"
+        f"[中文使用教程]({guides}/guide.md) · [English user guide]({guides}/guide.en.md)\n\n"
+        f"## 项目说明 / About this project\n\n{description}\n"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
-    parser.add_argument("--notes-file", type=Path, help="Optional Markdown with version-specific changes.")
+    parser.add_argument("--notes-file", type=Path, help="Bilingual changes (default: docs/releases/<tag>.md).")
     args = parser.parse_args()
     if not SEGMENT.fullmatch(args.tag):
         parser.error("Use a tag of up to 80 letters, digits, dots, underscores or hyphens.")
 
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    description = re.search(r"^## 项目说明\n(.*?)(?=^## |\Z)", readme, re.MULTILINE | re.DOTALL)
-    if not description or not description.group(1).strip():
-        parser.error("README.md must include a 项目说明 section.")
-    changes = args.notes_file.read_text(encoding="utf-8").strip() if args.notes_file else ""
-    notes = "\n\n".join(filter(None, (changes, description.group().strip()))) + "\n"
+    changes_path = args.notes_file or ROOT / "docs" / "releases" / f"{args.tag}.md"
+    try:
+        notes = release_notes(changes_path)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
 
     destination = ROOT / "dist" / "github" / args.tag
     destination.mkdir(parents=True, exist_ok=True)

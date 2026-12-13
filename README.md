@@ -2,17 +2,21 @@
 
 在同一个 Android 手机遥控界面控制 Dune HD Homatics Box R 4K Plus 上的 Android TV 或 CoreELEC / Kodi。应用通过局域网连接盒子，源码使用 Apache-2.0 许可证。
 
-[下载 APK](https://github.com/NNNNNNAAAAAA/dual-system-remote/releases/latest) · [手机与电视端使用教程](docs/guide.md)
+[下载 APK](https://github.com/NNNNNNAAAAAA/dual-system-remote/releases/latest) · [中文使用教程](docs/guide.md) · [English user guide](docs/guide.en.md)
 
 ## 项目说明
 
-这是我的自用项目，代码由 OpenAI Codex 编写。我主要在下面这套设备上使用：
+这是我的自用项目，代码由 OpenAI Codex 编写。我主要在以下设备上使用。
 
-- 电视盒子：Dune HD Homatics Box R 4K Plus（Android TV / CoreELEC）
-- 投影仪：WEMAX 4K Cinema
-- 功放：Yamaha RX-V681
+I built this remote for my own setup using code written by OpenAI Codex. Here’s the equipment I use.
+
+- **电视盒子 / TV box** — Dune HD Homatics Box R 4K Plus（Android TV / CoreELEC）
+- **投影仪 / Projector** — WEMAX 4K Cinema
+- **功放 / AV receiver** — Yamaha RX-V681
 
 使用中可能遇到 Bug。其他设备或系统版本上的问题，我手上可能没有同款设备，无法保证复现或修复。
+
+You may run into bugs. I may be unable to reproduce or fix issues on other devices or OS versions without access to the same hardware.
 
 ## 安装和连接
 
@@ -59,16 +63,26 @@
 
 递增有改动端的 `versionCode` 和 `versionName`，用与现有安装一致的签名构建 APK。每条 GitHub Release 带两个端的 APK 和两个更新清单。单端更新时，另一端沿用原版本。
 
+在 `docs/releases/<标签>.md` 写好本次中英文更新内容，分别放在 `## 更新内容` 和 `## What's new` 下。[示例](docs/releases/v0.1.17.md)。脚本会检查两段内容，并自动附上中英文教程链接和上面的项目说明。也可以通过 `--notes-file changes.md` 指定同格式的文件。
+
+将下方的标签换成新版本，先推送源码和标签，再上传 Release 附件。准备附件需要 Python 3.11 或以上。
+
 ```powershell
-.gradlew.bat :app:assembleDebug :app:testDebugUnitTest :agent:assembleDebug
-python tools/prepare_github_release.py v0.1.17
-gh release create v0.1.17 --draft --verify-tag --title "v0.1.17" --notes-file dist/github/v0.1.17/release-notes.md
-$assets = Get-ChildItem dist/github/v0.1.17 -File | Where-Object Extension -in ".apk", ".json"
-gh release upload v0.1.17 $assets.FullName
-gh release edit v0.1.17 --draft=false --latest
+$tag = "v0.1.17"
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :agent:assembleDebug
+if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+python tools/prepare_github_release.py $tag
+if ($LASTEXITCODE -ne 0) { throw "Release preparation failed" }
+$folder = "dist/github/$tag"
+gh release create $tag --draft --verify-tag --title $tag --notes-file "$folder/release-notes.md"
+if ($LASTEXITCODE -ne 0) { throw "Draft creation failed" }
+$assets = Get-ChildItem $folder -File | Where-Object Extension -in ".apk", ".json"
+gh release upload $tag $assets.FullName
+if ($LASTEXITCODE -ne 0) { throw "Asset upload failed" }
+gh release edit $tag --draft=false --latest
 ```
 
-将命令中的标签换成此次发布的 Git 标签，先推送源码和标签，再上传 Release 附件。发布脚本会把 README 的「项目说明」放进每个版本的发布说明。可以给脚本传入 `--notes-file changes.md`，把本次改动放在项目说明前。准备附件需要 Python 3.11 或以上。维护分支可通过 `-PdualremoteUpdateRepository=OWNER/REPO` 指定自己的公开 GitHub Releases。
+维护分支可在 `gradle.properties` 修改 `dualremoteUpdateRepository`，让客户端更新地址和发布说明里的教程链接使用同一个仓库。
 
 ## 自行构建
 
