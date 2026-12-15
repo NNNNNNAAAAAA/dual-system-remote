@@ -93,6 +93,7 @@ internal class AndroidTv private constructor(private val socket: SSLSocket) : Re
     private var features = 0
     private var configured = false
     private var ready = false
+    @Volatile private var lastWriteNanos = 0L
     @Volatile private var counters = ImeCounters()
     var info = TvInfo()
         private set
@@ -136,7 +137,11 @@ internal class AndroidTv private constructor(private val socket: SSLSocket) : Re
     fun readEvents(update: (TvInfo) -> Unit) {
         while (true) {
             val previous = info
-            handle(Frames.read(input))
+            // The TV may delay its next ping while receiving remote commands.
+            val frame = Frames.readEvent(input) {
+                System.nanoTime() - lastWriteNanos < IDLE_TIMEOUT_MS * 1_000_000L
+            }
+            handle(frame)
             if (info != previous) update(info)
         }
     }
@@ -187,7 +192,10 @@ internal class AndroidTv private constructor(private val socket: SSLSocket) : Re
     }
 
     @Synchronized
-    private fun send(field: Int, body: Proto.() -> Unit) = Frames.write(output) { message(field, body) }
+    private fun send(field: Int, body: Proto.() -> Unit) {
+        Frames.write(output) { message(field, body) }
+        lastWriteNanos = System.nanoTime()
+    }
 
     override fun close() {
         runCatching { socket.close() }
@@ -201,6 +209,7 @@ internal class AndroidTv private constructor(private val socket: SSLSocket) : Re
     )
 
     companion object {
+        private const val IDLE_TIMEOUT_MS = 20_000
         private const val PING = 1
         private const val KEYS = 2
         private const val IME = 4
@@ -220,7 +229,7 @@ internal class AndroidTv private constructor(private val socket: SSLSocket) : Re
                     if (System.nanoTime() >= deadline) throw IOException("Android TV 握手超时")
                     client.handle(Frames.read(client.input))
                 }
-                client.socket.soTimeout = 16_000
+                client.socket.soTimeout = IDLE_TIMEOUT_MS
                 return client
             } catch (e: Exception) {
                 client.close()

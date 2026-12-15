@@ -5,6 +5,7 @@ import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.SocketTimeoutException
 
 /** The Android TV schemas use varints and length-delimited submessages. */
 internal class Proto {
@@ -63,8 +64,23 @@ internal class ProtoFields(payload: ByteArray) {
 internal object Frames {
     const val MAX_SIZE = 1024 * 1024
 
-    fun read(input: InputStream): ProtoFields {
-        val length = input.readVarint()
+    fun read(input: InputStream): ProtoFields = readFrame(input, input.read())
+
+    // Retry only before a frame starts. A timeout inside a varint or payload loses framing.
+    fun readEvent(input: InputStream, recentlySent: () -> Boolean): ProtoFields {
+        while (true) {
+            val first = try {
+                input.read()
+            } catch (timeout: SocketTimeoutException) {
+                if (!recentlySent()) throw timeout
+                continue
+            }
+            return readFrame(input, first)
+        }
+    }
+
+    private fun readFrame(input: InputStream, first: Int): ProtoFields {
+        val length = input.readVarint(first)
         if (length !in 1L..MAX_SIZE.toLong()) throw IOException("无效的 Android TV 报文长度")
         return ProtoFields(input.readBytesExactly(length.toInt()))
     }
@@ -88,10 +104,10 @@ private fun InputStream.readBytesExactly(size: Int): ByteArray {
     return bytes
 }
 
-private fun InputStream.readVarint(): Long {
+private fun InputStream.readVarint(first: Int = read()): Long {
     var value = 0L
     for (shift in 0..63 step 7) {
-        val byte = read()
+        val byte = if (shift == 0) first else read()
         if (byte < 0) throw EOFException()
         if (shift == 63 && byte > 1) throw IOException("无效的 varint")
         value = value or ((byte and 127).toLong() shl shift)

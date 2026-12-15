@@ -14,6 +14,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -132,6 +134,8 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
     private var foreground = false
     private var connectionJob: Job? = null
     private var active: RemoteController? = null
+    private var reconnectingTv = false
+    private var pendingDirection: RemoteKey? = null
     private var pairJob: Job? = null
     private var pairExpiry: Job? = null
     private var pairSocket: TvPairing? = null
@@ -254,6 +258,8 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
         cancelScreenshot()
         val previous = active
         active = null
+        reconnectingTv = false
+        pendingDirection = null
         connectionJob?.cancel()
         connectionJob = null
         previous?.close()
@@ -264,12 +270,26 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun connectLoop(id: String) {
         var retry = 0
+        var fastEndpoint: Endpoint? = null
+        var lastFastRetry: Long? = null
         while (ui.selectedId == id && foreground) {
+            currentCoroutineContext().ensureActive()
+            val reconnect = fastEndpoint
+            fastEndpoint = null
             val device = ui.device ?: return
-            val tvEndpoints = endpoints(device, SystemKind.TV)
+            val tvEndpoints = reconnect?.let { listOf(it) } ?: endpoints(device, SystemKind.TV)
             val kodiEndpoints = endpoints(device, SystemKind.KODI)
             var openedTv: AndroidTv? = null
             var controller: RemoteController? = null
+            var connectedEndpoint: Endpoint? = null
+            val showReconnect = if (reconnect != null) viewModelScope.launch {
+                delay(450)
+                if (reconnectingTv) {
+                    pendingDirection = null
+                    reconnectingTv = false
+                    status(Status(Phase.CONNECTING, "正在重连", "正在恢复 Android TV 连接…"))
+                }
+            } else null
             try {
                 val (tv, kodi) = coroutineScope {
                     val tvAttempt = async(Dispatchers.IO) {
@@ -279,7 +299,7 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     val kodiAttempt = async(Dispatchers.IO) {
-                        if (!device.mode.permits(SystemKind.KODI) || kodiEndpoints.isEmpty()) Probe<Kodi>()
+                        if (reconnect != null || !device.mode.permits(SystemKind.KODI) || kodiEndpoints.isEmpty()) Probe<Kodi>()
                         else {
                             val password = try {
                                 store.password(device.id)
@@ -291,10 +311,19 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
                     }
                     tvAttempt.await() to kodiAttempt.await()
                 }
+                currentCoroutineContext().ensureActive()
+                showReconnect?.cancel()
+                if (reconnect != null && tv.controller == null) {
+                    reconnectingTv = false
+                    pendingDirection = null
+                    status(Status(Phase.CONNECTING, "正在重连", "正在重新识别盒子当前运行的系统。"))
+                    continue
+                }
                 controller = tv.controller ?: kodi.controller
                 val endpoint = tv.endpoint ?: kodi.endpoint
                 if (controller != null && endpoint != null) {
                     active = controller
+                    connectedEndpoint = endpoint
                     retry = 0
                     val latest = ui.device ?: return
                     val updated = when (controller.kind) {
@@ -308,6 +337,12 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
                         tv = (controller as? AndroidTv)?.info ?: TvInfo(),
                         libraryKinds = (controller as? Kodi)?.libraryKinds.orEmpty()
                     )
+                    if (reconnect != null) {
+                        reconnectingTv = false
+                        val direction = pendingDirection
+                        pendingDirection = null
+                        if (direction != null) key(direction)
+                    }
                     debug("connected ${controller.kind}")
                     watch(controller)
                 } else {
@@ -325,16 +360,31 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 debug("disconnected ${e.javaClass.simpleName}")
-                status(Status(Phase.OFFLINE, "连接中断", "正在重新识别盒子当前运行的系统。"))
+                val now = SystemClock.elapsedRealtime()
+                if (controller is AndroidTv && connectedEndpoint != null &&
+                    (lastFastRetry == null || now - lastFastRetry >= 10_000)) {
+                    lastFastRetry = now
+                    fastEndpoint = connectedEndpoint
+                    reconnectingTv = true
+                } else {
+                    reconnectingTv = false
+                    pendingDirection = null
+                    status(Status(Phase.OFFLINE, "连接中断", "正在重新识别盒子当前运行的系统。"))
+                }
             } finally {
+                showReconnect?.cancel()
                 openedTv?.close()
                 if (active === controller && controller != null) {
                     active = null
                     libraryJob?.cancel()
-                    ui = ui.copy(tv = TvInfo(), playback = null, library = null, libraryKinds = emptyList())
+                    if (fastEndpoint == null) {
+                        ui = ui.copy(tv = TvInfo(), playback = null, library = null, libraryKinds = emptyList())
+                    }
                 }
             }
+            if (fastEndpoint != null) continue
             retry++
             delay(if (retry <= 2) 1200 else if (retry <= 5) 2600 else 5000)
         }
@@ -514,6 +564,11 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun key(key: RemoteKey, press: KeyPress = KeyPress.TAP) {
+        if (reconnectingTv && press == KeyPress.TAP &&
+            key in setOf(RemoteKey.UP, RemoteKey.DOWN, RemoteKey.LEFT, RemoteKey.RIGHT)) {
+            pendingDirection = key
+            return
+        }
         val needed = when (key) {
             RemoteKey.POWER -> Capability.POWER
             RemoteKey.VOL_UP, RemoteKey.VOL_DOWN, RemoteKey.MUTE -> Capability.VOLUME
@@ -693,7 +748,11 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
     fun play(kind: LibraryKind, id: Int) = send(Capability.LIBRARY) { (it as Kodi).play(kind, id) }
 
     private fun send(capability: Capability, action: suspend (RemoteController) -> Unit) {
-        val controller = active ?: return
+        val controller = active
+        if (controller == null) {
+            if (reconnectingTv) notice("正在重连，指令未发送")
+            return
+        }
         if (capability in controller.capabilities && commands.trySend(Pending(controller, action)).isFailure) {
             notice("指令较多，请稍候再试")
         }

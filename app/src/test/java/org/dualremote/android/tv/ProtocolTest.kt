@@ -5,6 +5,8 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
+import java.io.InputStream
+import java.net.SocketTimeoutException
 import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.interfaces.RSAPublicKey
@@ -36,6 +38,41 @@ class ProtocolTest {
         assertEquals(-1, first.number(7))
         assertEquals(300, Frames.read(input).message(9)?.number(1))
         assertEquals(0, input.available())
+    }
+
+    @Test
+    fun acceptsDelayedPingAfterSuccessfulOutboundCommand() {
+        val output = ByteArrayOutputStream()
+        Frames.write(output) { message(8) { number(1, 42) } }
+        val events = timeoutAfter(output.toByteArray(), 0)
+        assertEquals(42, Frames.readEvent(events) { true }.message(8)?.number(1))
+    }
+
+    @Test
+    fun idleAndPartialFrameTimeoutsStillDisconnect() {
+        val bytes = hex("03080102")
+        assertThrows(SocketTimeoutException::class.java) {
+            Frames.readEvent(timeoutAfter(bytes, 0)) { false }
+        }
+        assertThrows(SocketTimeoutException::class.java) {
+            Frames.readEvent(timeoutAfter(hex("8001"), 1)) { true }
+        }
+        assertThrows(SocketTimeoutException::class.java) {
+            Frames.readEvent(timeoutAfter(bytes, 1)) { true }
+        }
+        assertThrows(EOFException::class.java) {
+            Frames.readEvent(byteArrayOf().inputStream()) { true }
+        }
+    }
+
+    private fun timeoutAfter(bytes: ByteArray, offset: Int) = object : InputStream() {
+        private val data = bytes.inputStream()
+        private var reads = 0
+
+        override fun read(): Int {
+            if (reads++ == offset) throw SocketTimeoutException()
+            return data.read()
+        }
     }
 
     @Test
