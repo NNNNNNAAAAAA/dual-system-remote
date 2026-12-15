@@ -555,7 +555,7 @@ internal fun IrDialog(state: RemoteState, model: RemoteModel, close: () -> Unit,
                 }
                 TextButton(onClick = { edit(device) }) { Text("编辑") }
                 FilledTonalButton(onClick = {
-                    haptics.play(RemoteHaptic.PRESS)
+                    haptics.play(RemoteHaptic.POWER)
                     model.irSend(device)
                 },
                     enabled = device in state.irCodes && model.hasInfrared) { Text("电源") }
@@ -577,7 +577,7 @@ internal fun IrEditor(device: IrDevice, current: String, model: RemoteModel, clo
         if (error) Text("无法识别该 Pronto Hex 码", color = MaterialTheme.colorScheme.error)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
-                haptics.play(RemoteHaptic.PRESS)
+                haptics.play(RemoteHaptic.POWER)
                 model.irSend(device, code)
             }, enabled = model.hasInfrared && code.isNotBlank()) { Text("试发") }
             Button(onClick = { if (model.irSave(device, code)) close() else error = true }) { Text("保存") }

@@ -16,6 +16,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -127,6 +129,13 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
         RemoteState(store.devices(), store.selected(), irCodes = store.irCodes(), shortcuts = store.shortcuts())
     )
     val state = stateFlow.asStateFlow()
+    private val powerFailureEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val powerFailures = powerFailureEvents.asSharedFlow()
+
+    private fun reportPowerFailure() {
+        if (foreground) powerFailureEvents.tryEmit(Unit)
+    }
+
     private var ui: RemoteState
         get() = stateFlow.value
         set(value) { stateFlow.value = value }
@@ -149,14 +158,18 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            for ((controller, operation) in commands) {
-                if (active !== controller) continue
+            for ((controller, operation, capability) in commands) {
+                if (active !== controller) {
+                    if (capability == Capability.POWER) reportPowerFailure()
+                    continue
+                }
                 try {
                     withContext(Dispatchers.IO) { operation(controller) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     if (active === controller) {
+                        if (capability == Capability.POWER) reportPowerFailure()
                         val expected = e is CommandFailure || e is KodiError
                         notice(if (expected) e.message.orEmpty() else "指令发送失败，正在检查连接")
                         if (!expected) refresh()
@@ -750,10 +763,16 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
     private fun send(capability: Capability, action: suspend (RemoteController) -> Unit) {
         val controller = active
         if (controller == null) {
+            if (capability == Capability.POWER) reportPowerFailure()
             if (reconnectingTv) notice("正在重连，指令未发送")
             return
         }
-        if (capability in controller.capabilities && commands.trySend(Pending(controller, action)).isFailure) {
+        if (capability !in controller.capabilities) {
+            if (capability == Capability.POWER) reportPowerFailure()
+            return
+        }
+        if (commands.trySend(Pending(controller, action, capability)).isFailure) {
+            if (capability == Capability.POWER) reportPowerFailure()
             notice("指令较多，请稍候再试")
         }
     }
@@ -799,6 +818,7 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                reportPowerFailure()
                 notice(if (e is CommandFailure) e.message.orEmpty() else "手机无法发射这个红外信号")
             }
         }
@@ -826,7 +846,7 @@ internal class RemoteModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun debug(message: String) { Log.d("DualRemote", message) }
-    private data class Pending(val controller: RemoteController, val operation: suspend (RemoteController) -> Unit)
+    private data class Pending(val controller: RemoteController, val operation: suspend (RemoteController) -> Unit, val capability: Capability)
     private data class Endpoint(val host: String, val port: Int, val name: String)
     private data class Probe<T>(
         val controller: T? = null, val endpoint: Endpoint? = null, val auth: String? = null, val failed: Boolean = false

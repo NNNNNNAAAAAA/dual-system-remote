@@ -72,6 +72,10 @@ private val light = lightColorScheme(
 internal fun RemoteApp(model: RemoteModel, updater: LanUpdater) {
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light) {
         val state by model.state.collectAsState()
+        val powerHaptics = rememberRemoteHaptics()
+        LaunchedEffect(model, powerHaptics) {
+            model.powerFailures.collect { powerHaptics.play(RemoteHaptic.FAILURE) }
+        }
         val context = LocalContext.current
         val update by updater.state.collectAsState()
         val snackbar = remember { SnackbarHostState() }
@@ -240,10 +244,14 @@ internal fun RemoteApp(model: RemoteModel, updater: LanUpdater) {
                             }
                         }
                         FilledTonalButton(onClick = { dialog = "apps" }) { Text("应用快捷方式") }
-                        OutlinedButton(onClick = { dialog = "ir" }) { Text("红外电源") }
+                        OutlinedButton(onClick = {
+                            powerHaptics.play(RemoteHaptic.STEP)
+                            dialog = "ir"
+                        }) { Text("红外电源") }
                     }
                     if (hasPower) {
                         OutlinedButton(onClick = {
+                            powerHaptics.play(RemoteHaptic.STEP)
                             dialog = if (state.status.kind == SystemKind.KODI) "sleep" else "tvPower"
                         }) {
                             Icon(painterResource(R.drawable.ic_power), contentDescription = null, modifier = Modifier.size(18.dp))
@@ -317,7 +325,11 @@ internal fun RemoteApp(model: RemoteModel, updater: LanUpdater) {
                     text = { Text(if (kodi) "休眠后 Kodi 的局域网连接会断开。" else "将向当前连接的盒子发送开关机指令。") },
                     confirmButton = {
                         Button(
-                            onClick = { dialog = ""; model.key(K.POWER) },
+                            onClick = {
+                                powerHaptics.play(RemoteHaptic.POWER)
+                                dialog = ""
+                                model.key(K.POWER)
+                            },
                             enabled = hasPower && state.status.kind == expectedKind,
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
                                 contentColor = MaterialTheme.colorScheme.onError)

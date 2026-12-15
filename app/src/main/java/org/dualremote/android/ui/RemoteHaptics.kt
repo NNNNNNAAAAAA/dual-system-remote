@@ -17,7 +17,9 @@ internal enum class RemoteHaptic(val durationMs: Long, val amplitude: Int) {
     STEP(18, 170),
     PRESS(30, 230),
     CONFIRM(36, 255),
-    HOLD(45, 255)
+    HOLD(45, 255),
+    POWER(48, 255),
+    FAILURE(22, 240)
 }
 
 @Composable
@@ -46,7 +48,17 @@ internal class RemoteHaptics(private val view: View) {
         if (Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return
 
         val amplitude = if (motor.hasAmplitudeControl()) feedback.amplitude else VibrationEffect.DEFAULT_AMPLITUDE
-        val effect = VibrationEffect.createOneShot(feedback.durationMs, amplitude)
+        val effect = when (feedback) {
+            RemoteHaptic.POWER -> VibrationEffect.createWaveform(
+                longArrayOf(feedback.durationMs, 58, 25),
+                intArrayOf(amplitude, 0, if (motor.hasAmplitudeControl()) 195 else amplitude), -1
+            )
+            RemoteHaptic.FAILURE -> VibrationEffect.createWaveform(
+                longArrayOf(feedback.durationMs, 42, feedback.durationMs, 42, feedback.durationMs),
+                intArrayOf(amplitude, 0, amplitude, 0, amplitude), -1
+            )
+            else -> VibrationEffect.createOneShot(feedback.durationMs, amplitude)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             motor.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
         } else {
